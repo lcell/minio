@@ -1,0 +1,33 @@
+# nFPM configuration used by buildscripts/package.sh to build the .deb/.rpm/.apk
+# packages. Layout and metadata mirror the historical official MinIO packages:
+#   /usr/local/bin/minio
+#   /lib/systemd/system/minio.service
+# The variables below are exported by buildscripts/package.sh.
+name: minio
+arch: ${PKG_ARCH}
+platform: linux
+version: ${PKG_VERSION}
+release: ""
+section: ""
+priority: optional
+maintainer: MinIO Development <dev@minio.io>
+description: |
+  MinIO is a High Performance Object Storage released under AGPLv3.
+  It is API compatible with Amazon S3 cloud storage service. Use MinIO to build
+  high performance infrastructure for machine learning, analytics and application
+  data workloads.
+vendor: MinIO, Inc.
+homepage: https://min.io
+license: AGPLv3
+rpm:
+  group: Applications/File
+contents:
+  - src: ${PKG_BINARY}
+    dst: /usr/local/bin/minio
+    expand: true
+    file_info:
+      mode: 0755
+  - src: packaging/minio.service
+    dst: /lib/systemd/system/minio.service
+    file_info:
+      mode: 0644
