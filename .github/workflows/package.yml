@@ -1,0 +1,66 @@
+name: Build packages
+# Build MinIO binaries and Linux packages (deb/rpm/apk).
+# - Manually: Actions -> "Build packages" -> Run workflow.
+# - Automatically: push a tag (e.g. RELEASE.2025-09-07T16-13-09Z); the
+#   artifacts are then also attached to the GitHub Release for that tag.
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Space separated GOOS/GOARCH targets"
+        required: false
+        default: "linux/amd64 linux/arm64 linux/ppc64le darwin/amd64 darwin/arm64 windows/amd64"
+  push:
+    tags:
+      - "*"
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NFPM_VERSION: "2.49.2"
+jobs:
+  package:
+    name: Build binaries and packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload release assets when triggered by a tag
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags are needed to detect release builds
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install nFPM
+        run: |
+          curl -sSfL -o /tmp/nfpm.tar.gz \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          sudo tar -xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm
+          nfpm --version
+      - name: Build and package
+        env:
+          TARGETS: ${{ github.event.inputs.targets }}
+        run: |
+          if [ -z "${TARGETS}" ]; then unset TARGETS; fi
+          bash buildscripts/package.sh
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: minio-packages-${{ github.ref_name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Attach artifacts to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag \
+              --title "${TAG}" --notes "MinIO binaries and packages built from tag ${TAG} by the Build packages workflow."
+          fi
+          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber dist/*
